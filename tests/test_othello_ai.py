@@ -2,6 +2,8 @@ from bot.othello_ai import OthelloAI
 import copy
 import pytest
 
+player_one = 1
+player_two = 2
 
 def initial_board():
     # Standard Othello starting position
@@ -98,8 +100,9 @@ def board_where_current_player_must_pass():
 
 def test_get_opponent():
     ai = OthelloAI()
-    assert ai.get_opponent(1) == 2
-    assert ai.get_opponent(2) == 1
+
+    assert ai.get_opponent(player_one) == player_two
+    assert ai.get_opponent(player_two) == player_one
 
 
 def test_is_on_board_true_cases():

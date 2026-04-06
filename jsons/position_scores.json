@@ -1,0 +1,13 @@
+{
+  "weights": {
+    "corner": 100,
+    "edge_near_corner": -20,
+    "x_square": -50,
+    "inner_edge": 10,
+    "danger_reduced": -2,
+    "inner_good": 5,
+    "center_light": 1,
+    "neutral": 0
+  }
+  
+}
