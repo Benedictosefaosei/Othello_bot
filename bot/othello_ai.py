@@ -3,9 +3,12 @@ import copy
 import os
 import json
 
-with open("jsons/position_scores.json", "r") as file:
-    env_vars = json.load(file)
 
+current_dir = os.path.dirname(__file__)
+json_path = os.path.join(current_dir, "jsons", "position_scores.json")
+
+with open(json_path, "r") as file:
+    position_config = json.load(file)
 
 class OthelloAI:
 
@@ -17,7 +20,14 @@ class OthelloAI:
         self.MAX_BOARD_SIZE = 8
         self.board_upper_bound = self.MAX_BOARD_SIZE -1
 
+        self.MOBILITY_WEIGHT = 8
+        self.CORNER_WEIGHT = 50
+
         self.EMPTY = 0
+
+        self.early_game_depth = 3
+        self.mid_game_depth = 4
+        self.late_game_depth = 5
         
         self.directions = [
             (-1, -1), (-1, 0), (-1, 1),
@@ -25,49 +35,68 @@ class OthelloAI:
             (1, -1),  (1, 0),  (1, 1)
         ]
 
-        position_weight = env_vars.get('weights')
-        if not position_weight:
-            raise ValueError("Missing required environment variable: 'weights'") 
-
-        self.position_scores =  [
-            [position_weight['corner'], position_weight['edge_near_corner'], position_weight['inner_edge'], position_weight['inner_good'], position_weight['inner_good'], position_weight['inner_edge'], position_weight['edge_near_corner'], position_weight['corner']],
-            [position_weight['edge_near_corner'], position_weight['x_square'], position_weight['danger_reduced'], position_weight['danger_reduced'], position_weight['danger_reduced'], position_weight['danger_reduced'], position_weight['x_square'], position_weight['edge_near_corner']],
-            [position_weight['inner_edge'], position_weight['danger_reduced'], position_weight['inner_good'], position_weight['center_light'], position_weight['center_light'], position_weight['inner_good'], position_weight['danger_reduced'], position_weight['inner_edge']],
-            [position_weight['inner_good'], position_weight['danger_reduced'], position_weight['center_light'], position_weight['neutral'], position_weight['neutral'], position_weight['center_light'], position_weight['danger_reduced'], position_weight['inner_good']],
-            [position_weight['inner_good'], position_weight['danger_reduced'], position_weight['center_light'], position_weight['neutral'], position_weight['neutral'], position_weight['center_light'], position_weight['danger_reduced'], position_weight['inner_good']],
-            [position_weight['inner_edge'], position_weight['danger_reduced'], position_weight['inner_good'], position_weight['center_light'], position_weight['center_light'], position_weight['inner_good'], position_weight['danger_reduced'], position_weight['inner_edge']],
-            [position_weight['edge_near_corner'], position_weight['x_square'], position_weight['danger_reduced'], position_weight['danger_reduced'], position_weight['danger_reduced'], position_weight['danger_reduced'], position_weight['x_square'], position_weight['edge_near_corner']],
-            [position_weight['corner'], position_weight['edge_near_corner'], position_weight['inner_edge'], position_weight['inner_good'], position_weight['inner_good'], position_weight['inner_edge'], position_weight['edge_near_corner'], position_weight['corner']]
+        self.required_keys = [
+            "corner",
+            "edge_near_corner",
+            "inner_edge",
+            "inner_good",
+            "x_square",
+            "danger_reduced",
+            "center_light",
+            "neutral"
         ]
 
-
-    def get_opponent(self, player : int) -> int:
-        return self.PLAYER_TWO if player == self.PLAYER_ONE else self.PLAYER_ONE
+        position_weights = position_config.get('weights')
+        if not position_weights:
+            raise ValueError("Missing required 'weights' section in position_scores.json")
         
+        #Validate that all expected key exist
+        for key in self.required_keys:
+            if key not in position_weights:
+                raise ValueError(f"Missing required weight: {key}")
+            
+        
+        self.position_scores =  [
+            [position_weights['corner'], position_weights['edge_near_corner'], position_weights['inner_edge'], position_weights['inner_good'], position_weights['inner_good'], position_weights['inner_edge'], position_weights['edge_near_corner'], position_weights['corner']],
+            [position_weights['edge_near_corner'], position_weights['x_square'], position_weights['danger_reduced'], position_weights['danger_reduced'], position_weights['danger_reduced'], position_weights['danger_reduced'], position_weights['x_square'], position_weights['edge_near_corner']],
+            [position_weights['inner_edge'], position_weights['danger_reduced'], position_weights['inner_good'], position_weights['center_light'], position_weights['center_light'], position_weights['inner_good'], position_weights['danger_reduced'], position_weights['inner_edge']],
+            [position_weights['inner_good'], position_weights['danger_reduced'], position_weights['center_light'], position_weights['neutral'], position_weights['neutral'], position_weights['center_light'], position_weights['danger_reduced'], position_weights['inner_good']],
+            [position_weights['inner_good'], position_weights['danger_reduced'], position_weights['center_light'], position_weights['neutral'], position_weights['neutral'], position_weights['center_light'], position_weights['danger_reduced'], position_weights['inner_good']],
+            [position_weights['inner_edge'], position_weights['danger_reduced'], position_weights['inner_good'], position_weights['center_light'], position_weights['center_light'], position_weights['inner_good'], position_weights['danger_reduced'], position_weights['inner_edge']],
+            [position_weights['edge_near_corner'], position_weights['x_square'], position_weights['danger_reduced'], position_weights['danger_reduced'], position_weights['danger_reduced'], position_weights['danger_reduced'], position_weights['x_square'], position_weights['edge_near_corner']],
+            [position_weights['corner'], position_weights['edge_near_corner'], position_weights['inner_edge'], position_weights['inner_good'], position_weights['inner_good'], position_weights['inner_edge'], position_weights['edge_near_corner'], position_weights['corner']]
+        ]
 
+    def get_opponent(self, player: int) -> int:
+        if player == self.PLAYER_ONE:
+            return self.PLAYER_TWO
+        if player == self.PLAYER_TWO:
+            return self.PLAYER_ONE
+        raise ValueError(f"Invalid player value: {player}")
+        
     def is_on_board(self, row: int, col: int) -> bool:
         if 0 <= row < self.MAX_BOARD_SIZE and 0 <= col < self.MAX_BOARD_SIZE:
             return True
         return False
 
-    """
-        Check one direction from a proposed move and return the opponent
-        pieces that would be flipped if the move is valid in that direction.
-
-        Parameters:
-            board (list): Current board.
-            row (int): Row index of the proposed move.
-            col (int): Column index of the proposed move.
-            player (int): Current player (1 or 2).
-            row_change (int): Row step for the direction being checked.
-            col_change (int): Column step for the direction being checked.
-
-        Returns:
-            list: List of (row, col) positions that would be flipped in this
-            direction, or an empty list if no valid capture exists.
-    """
+   
     def get_flips_in_one_direction(self, board, row: int, col: int, player: int, row_change: int, col_change: int) -> list:
-        
+        """
+            Check one direction from a proposed move and return the opponent
+            pieces that would be flipped if the move is valid in that direction.
+
+            Parameters:
+                board (list): Current board.
+                row (int): Row index of the proposed move.
+                col (int): Column index of the proposed move.
+                player (int): Current player (1 or 2).
+                row_change (int): Row step for the direction being checked.
+                col_change (int): Column step for the direction being checked.
+
+            Returns:
+                list: List of (row, col) positions that would be flipped in this
+                direction, or an empty list if no valid capture exists.
+        """
         flips = []
 
         # If the square is not empty, the move is illegal.
@@ -124,10 +153,11 @@ class OthelloAI:
 
         return all_flips
 
-    # A move is valid only if it flips at least one opponent piece.
+    
     def is_valid_move(self, board, row: int, col: int, player: int) -> bool:
+        # A move is valid only if it flips at least one opponent piece.
         flips = self.get_all_flips(board, row, col, player)
-        return True if len(flips) else False
+        return len(flips) > 0
         
 
     def get_valid_moves(self, board, player):
@@ -140,7 +170,7 @@ class OthelloAI:
 
         return valid_moves
 
-    def apply_move(self, board: list[list], move: list, player: int) -> list[list]:
+    def apply_move(self, board: list[list], move: tuple[int, int], player: int) -> list[list]:
         
         row = move[0]
         col = move[1]
@@ -177,7 +207,11 @@ class OthelloAI:
 
     def count_corners(self, board, player):
         
-        corners = [(0, 0), (0, self.board_upper_bound), (self.board_upper_bound, 0), (self.board_upper_bound, 7)]
+        corners = [
+            (0, 0), (0, self.board_upper_bound), 
+            (self.board_upper_bound, 0), 
+            (self.board_upper_bound, self.board_upper_bound)
+            ]
         total = 0
 
         for corner in corners:
@@ -188,17 +222,18 @@ class OthelloAI:
 
         return total
 
-    """
+    
+    def score_board_position(self, board, player):
+        """
         This scores the board based on where pieces are located.
         
         This matters because not every square is equally valuable.
-    """
-    def score_board_position(self, board, player):
+        """
         opponent = self.get_opponent(player)
         score = 0
 
-        for row in range(8):
-            for col in range(8):
+        for row in range(self.MAX_BOARD_SIZE):
+            for col in range(self.MAX_BOARD_SIZE):
                 if board[row][col] == player:
                     score += self.position_scores[row][col]
                 elif board[row][col] == opponent:
@@ -207,14 +242,14 @@ class OthelloAI:
         return score
 
 
-    """
+    
+    def score_mobility(self, board, player):
+        """
         Mobility means how many legal moves a player has.
         
         Usually, having more possible moves is a good thing because
         it gives you more control and more choices.
-    """
-    def score_mobility(self, board, player):
-        self.MOBILITY_WEIGHT = 8
+        """
         opponent = self.get_opponent(player)
 
         my_moves = len(self.get_valid_moves(board, player))
@@ -222,13 +257,13 @@ class OthelloAI:
 
         return (my_moves - opponent_moves) * self.MOBILITY_WEIGHT
 
-    """
+    
+    def score_corners(self, board, player):
+        """
         # This gives extra reward for owning corners.
         # I already reward corners in position_scores, but I add
         # extra weight here because corners are especially important.
-    """
-    def score_corners(self, board, player):
-        self.CORNER_WEIGHT = 50
+        """
         opponent = self.get_opponent(player)
 
         my_corners = self.count_corners(board, player)
@@ -237,10 +272,10 @@ class OthelloAI:
         return (my_corners - opponent_corners) * self.CORNER_WEIGHT
     
 
-    """
-        This checks the weight of the current board
-    """
     def score_piece_difference(self, board, player):
+        """
+        This checks the weight of the current board
+        """
         opponent = self.get_opponent(player)
         my_pieces = self.count_pieces(board, player)
         opponent_pieces = self.count_pieces(board, opponent)
@@ -255,14 +290,14 @@ class OthelloAI:
 
         return (my_pieces - opponent_pieces) * weight
     
-    """
+
+    def evaluate_board(self, board, player):
+        """
         This combines different scoring ideas into one final score.
         Higher score = better position for the player.
         This is important because minimax needs a way to judge
         board states when it cannot search all the way to the end of the game.
-    """
-
-    def evaluate_board(self, board, player):
+        """
 
         score = 0
         score += self.score_board_position(board, player)
@@ -296,11 +331,11 @@ class OthelloAI:
                     empty_count += 1
 
         if empty_count > 45:
-            return 3
+            return self.early_game_depth
         elif empty_count > 15:
-            return 4
+            return self.mid_game_depth
         else:
-            return 5
+            return self.late_game_depth
 
     def minimax(self, board, depth, current_player, main_player, alpha, beta):
         # This is the main minimax function.
@@ -319,7 +354,22 @@ class OthelloAI:
         # Stop searching if depth is 0 or game is over.
         # Then just score the board as it is.
 
-        if depth == 0 or self.game_is_over(board):
+        # If the game is over, return a very large final score
+        # based on who actually won the game.
+        if self.game_is_over(board):
+            my_count = self.count_pieces(board, main_player)
+            opp_count = self.count_pieces(board, self.get_opponent(main_player))
+
+            if my_count > opp_count:
+                return 100000
+            elif my_count < opp_count:
+                return -100000
+            else:
+                return 0
+
+        # If we have reached the search depth limit, use the evaluation
+        # function to estimate how good the board is.
+        if depth == 0:
             return self.evaluate_board(board, main_player)
 
         valid_moves = self.get_valid_moves(board, current_player)

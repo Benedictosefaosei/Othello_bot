@@ -1,10 +1,6 @@
-from __future__ import annotations
-
+from bot.othello_ai import OthelloAI
 import json
 import socket
-from typing import Optional
-
-from bot.othello_ai import OthelloAI
 
 
 class OthelloClient:
@@ -16,6 +12,9 @@ class OthelloClient:
     def run(self) -> None:
         print(f"Connecting to {self.host}:{self.port}...")
 
+        last_board = None
+        last_player = None
+
         with socket.create_connection((self.host, self.port)) as sock:
             file = sock.makefile(mode="rw", encoding="utf-8", newline="\n")
 
@@ -26,30 +25,39 @@ class OthelloClient:
 
                 if not line:
                     print("Server closed the connection.")
+
+                    if last_board is not None and last_player is not None:
+                        my_count = self.ai.count_pieces(last_board, last_player)
+                        opp_count = self.ai.count_pieces(last_board, self.ai.get_opponent(last_player))
+
+                        print(f"My final piece count: {my_count}")
+                        print(f"Opponent final piece count: {opp_count}")
+
+                        if my_count > opp_count:
+                            print("Result: I won.")
+                        elif my_count < opp_count:
+                            print("Result: I lost.")
+                        else:
+                            print("Result: Draw.")
+
                     break
 
                 line = line.strip()
                 if not line:
                     continue
 
-                try:
-                    state = json.loads(line)
-                except json.JSONDecodeError as exc:
-                    print(f"Could not parse server message: {line}")
-                    print(exc)
-                    continue
+                state = json.loads(line)
 
                 board = state["board"]
                 player = state["player"]
-                max_turn_time = state.get("maxTurnTime")
 
-                print(f"Received turn for player {player} (maxTurnTime={max_turn_time} ms)")
+                # Save the latest board and player
+                last_board = board
+                last_player = player
 
                 move = self.ai.choose_move(board, player)
 
                 if move is None:
-                    # The README says the server won't ask if no valid move exists.
-                    # Still, fail loudly if this happens.
                     raise RuntimeError("Server requested a move, but no valid moves were found.")
 
                 response = json.dumps([move[0], move[1]]) + "\n"
@@ -57,3 +65,7 @@ class OthelloClient:
 
                 file.write(response)
                 file.flush()
+
+
+
+                
