@@ -380,3 +380,63 @@ def test_choose_move_prefers_corner_when_available():
     move = ai.choose_move(board, 1)
 
     assert move == (0, 0)
+
+
+def test_choose_move_does_not_change_original_board():
+    ai = OthelloAI()
+    board = initial_board()
+    original = copy.deepcopy(board)
+
+    ai.choose_move(board, 1)
+
+    assert board == original
+
+
+def test_get_opponent_raises_error_for_invalid_player():
+    ai = OthelloAI()
+
+    with pytest.raises(ValueError):
+        ai.get_opponent(3)
+
+def finished_board_player_one_wins():
+    return [
+        [1, 1, 1, 1, 1, 1, 1, 1],
+        [1, 1, 1, 1, 1, 1, 1, 1],
+        [1, 1, 1, 1, 1, 1, 1, 1],
+        [1, 1, 1, 1, 1, 1, 1, 1],
+        [1, 1, 1, 1, 1, 1, 1, 1],
+        [1, 1, 1, 1, 1, 1, 1, 1],
+        [1, 1, 1, 1, 1, 1, 1, 1],
+        [1, 1, 1, 1, 1, 1, 1, 2],
+    ]
+
+def test_minimax_returns_large_positive_score_for_terminal_win():
+    ai = OthelloAI()
+    board = finished_board_player_one_wins()
+
+    score = ai.minimax(board, 3, 1, 1, float("-inf"), float("inf"))
+
+    assert score == 100000
+
+
+def test_position_scores_is_8_by_8():
+    ai = OthelloAI()
+
+    assert len(ai.position_scores) == 8
+    assert all(len(row) == 8 for row in ai.position_scores)
+
+def test_get_all_flips_returns_empty_for_occupied_square():
+    ai = OthelloAI()
+    board = initial_board()
+
+    flips = ai.get_all_flips(board, 3, 3, 1)
+
+    assert flips == []
+
+def test_get_valid_moves_returns_empty_when_no_moves_exist():
+    ai = OthelloAI()
+    board = full_board_player_1()
+
+    moves = ai.get_valid_moves(board, 1)
+
+    assert moves == []

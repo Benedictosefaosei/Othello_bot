@@ -30,9 +30,6 @@ class OthelloClient:
                         my_count = self.ai.count_pieces(last_board, last_player)
                         opp_count = self.ai.count_pieces(last_board, self.ai.get_opponent(last_player))
 
-                        print(f"My final piece count: {my_count}")
-                        print(f"Opponent final piece count: {opp_count}")
-
                         if my_count > opp_count:
                             print("Result: I won.")
                         elif my_count < opp_count:
